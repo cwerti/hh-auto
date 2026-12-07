@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "hh-auto-apply": {
+      "command": "D:\\uriit\\hh-auto-apply\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "src.mcp_server"],
+      "env": {
+        "HH_AUTO_APPLY_DIR": "D:\\uriit\\hh-auto-apply"
+      }
+    }
+  }
+}

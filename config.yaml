@@ -1,0 +1,68 @@
+search:
+  queries:
+  - python
+  - backend python
+  - ai python
+  - python developer
+  - prompt
+  area: null
+  schedule: null
+  experience: null
+  period_days: 7
+  per_page: 50
+  max_pages_per_query: 2
+  search_field: null
+filters:
+  include_any_words:
+  - python
+  - backend
+  - ai
+  - ml
+  - llm
+  - fastapi
+  - django
+  exclude_words:
+  - преподаватель
+  - репетитор
+  - педагог
+  skip_with_test: false
+  min_salary_rub: null
+apply:
+  resume_id: null
+  resume_title: Постоянная работаPython developerУровень дохода не указан · Удалённо,
+    Гибрид
+  max_per_run: 15
+  max_per_day: 100
+  delay_min_sec: 8.0
+  delay_max_sec: 20.0
+  use_llm_cover_letter: false
+  fallback_cover_letter: 'Здравствуйте! Заинтересовала вакансия «{title}» в {company}.
+
+    Имею релевантный опыт в разработке на Python, проектировании backend-сервисов
+    и работе с современными AI/LLM-инструментами.
+
+    Буду рад обсудить задачи подробнее и рассказать о своих проектах на собеседовании.
+
+    '
+llm:
+  temperature: 0.5
+  max_tokens: 450
+  system_prompt: 'Ты помогаешь Python/Backend/AI-разработчику писать короткие, живые
+    и убедительные сопроводительные письма на hh.ru.
+
+    Правила:
+
+    - Пиши на русском языке, 4-6 предложений, без воды, штампов и излишнего официоза
+    («дорогой рекрутер», «с огромным интересом» и т.п.).
+
+    - Опирайся ТОЛЬКО на факты из резюме кандидата и требования конкретной вакансии
+    — ничего не выдумывай.
+
+    - Чётко свяжи 2-3 ключевых требования вакансии с реальным опытом/стеком кандидата.
+
+    - В конце добавь спокойный призыв к действию (готовность пообщаться и ответить
+    на вопросы).
+
+    - Верни только готовый текст письма без заголовков, комментариев и markdown-разметки.
+
+    '

@@ -1,0 +1,1 @@
+"""hh-auto-apply package."""

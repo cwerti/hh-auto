@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>hh-auto-apply — Поиск и отклики на hh.ru</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1240px; margin: 0 auto; padding: 20px; }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-logo {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+      display: grid; place-items: center;
+      font-weight: 800; font-size: 16px; color: #fff;
+    }
+    .brand h1 { margin: 0; font-size: 20px; }
+    .brand p { margin: 0; font-size: 13px; color: var(--muted); }
+
+    .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .dot.running { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    .dot.waiting_user { background: var(--warning); box-shadow: 0 0 8px var(--warning); }
+    .dot.done { background: var(--success); }
+    .dot.error { background: var(--danger); }
+
+    .tabs {
+      display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap;
+    }
+    .tab-btn {
+      background: var(--surface); color: var(--muted);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 9px 16px; font-size: 14px; font-weight: 500;
+      cursor: pointer; transition: 0.15s;
+    }
+    .tab-btn:hover { color: var(--text); border-color: #4b5563; }
+    .tab-btn.active {
+      background: var(--accent); color: #fff; border-color: var(--accent);
+    }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px 16px;
+    }
+    .stat-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-val { font-size: 26px; font-weight: 700; margin-top: 4px; }
+    .stat-val.green { color: var(--success); }
+    .stat-val.amber { color: var(--warning); }
+    .stat-val.red { color: var(--danger); }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px; margin-bottom: 16px;
+    }
+    .card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 12px;
+    }
+    .card-title { font-size: 16px; font-weight: 600; margin: 0; }
+
+    .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+    button {
+      font-family: inherit; font-size: 14px; font-weight: 500;
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 14px; cursor: pointer;
+      background: var(--surface-2); color: var(--text);
+      transition: 0.15s;
+    }
+    button:hover:not(:disabled) { border-color: #6b7280; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-success { background: #16a34a; border-color: #16a34a; color: #fff; }
+    .btn-success:hover:not(:disabled) { background: #15803d; }
+    .btn-danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+    .banner-warning {
+      display: none;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      margin-bottom: 16px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .banner-warning.visible { display: flex; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td {
+      text-align: left; padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+    tr:hover td { background: rgba(255, 255, 255, 0.02); }
+
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: 12px; font-weight: 500;
+      background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .badge.applied { color: #4ade80; border-color: rgba(74, 222, 128, 0.4); }
+    .badge.error { color: #f87171; border-color: rgba(248, 113, 113, 0.4); }
+    .badge.skipped { color: #fbbf24; border-color: rgba(251, 191, 36, 0.4); }
+
+    .logs-box {
+      background: #090c10;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      height: 220px;
+      overflow-y: auto;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 13px;
+    }
+    .log-line { margin-bottom: 4px; }
+    .log-ts { color: var(--muted); margin-right: 8px; }
+    .log-success { color: #4ade80; }
+    .log-warning { color: #fbbf24; }
+    .log-error { color: #f87171; }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+    label { font-size: 13px; color: var(--muted); font-weight: 500; }
+    input[type="text"], input[type="number"], input[type="password"], select, textarea {
+      width: 100%;
+      background: #0d1117;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-family: inherit;
+      font-size: 14px;
+    }
+    textarea { min-height: 100px; resize: vertical; }
+    .checkbox-row {
+      display: flex; align-items: center; gap: 8px; cursor: pointer;
+      color: var(--text); font-size: 14px; padding-top: 6px;
+    }
+
+    .modal-backdrop {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      align-items: center; justify-content: center;
+      padding: 20px; z-index: 1000;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      max-width: 720px; width: 100%;
+      padding: 20px;
+    }
+    .modal h3 { margin-top: 0; }
+
+    .toast {
+      position: fixed; right: 20px; bottom: 20px;
+      background: var(--surface-2); color: var(--text);
+      border: 1px solid var(--border);
+      padding: 10px 16px; border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      opacity: 0; pointer-events: none; transition: 0.2s;
+      z-index: 1100;
+    }
+    .toast.show { opacity: 1; }
+    .muted { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="brand-logo">hh</div>
+        <div>
+          <h1>hh-auto-apply</h1>
+          <p>Поиск вакансий (Python / Backend / AI), письма через LLM и отклик через браузер</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="status-pill">
+          <span id="jobDot" class="dot"></span>
+          <span id="jobStatusText">Ожидание</span>
+        </div>
+        <button id="btnLogin" onclick="startLogin()">Войти в hh.ru</button>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('search', this)">Поиск и отклики</button>
+      <button class="tab-btn" onclick="switchTab('settings', this)">Настройки и LLM</button>
+      <button class="tab-btn" onclick="switchTab('resume', this)">Резюме</button>
+      <button class="tab-btn" onclick="switchTab('history', this)">История</button>
+    </div>
+
+    <div id="waitingBanner" class="banner-warning">
+      <div>
+        <strong>Требуется ваше действие в браузере Chromium:</strong>
+        <div id="waitingReason" class="muted" style="color:#fde68a;margin-top:4px;"></div>
+      </div>
+      <div class="toolbar">
+        <button class="btn-success" onclick="resolveIntervention(true)">Продолжить / Готово</button>
+        <button onclick="resolveIntervention(false)">Пропустить</button>
+      </div>
+    </div>
+
+    <!-- TAB 1: SEARCH & APPLY -->
+    <section id="tab-search" class="panel active">
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Откликов сегодня</div>
+          <div id="statToday" class="stat-val green">0 / 50</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Успешных всего</div>
+          <div id="statApplied" class="stat-val">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Пропущено (уже / тест / внешн.)</div>
+          <div id="statSkipped" class="stat-val amber">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Ошибки</div>
+          <div id="statErrors" class="stat-val red">0</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header" style="margin-bottom:10px;">
+          <div class="toolbar" style="width:100%;justify-content:space-between;">
+            <div class="toolbar" style="flex:1;min-width:260px;">
+              <label for="resumeSelect" style="white-space:nowrap;">Резюме для отклика:</label>
+              <select id="resumeSelect" onchange="selectHhResume()" style="max-width:420px;">
+                <option value="">По умолчанию (выбранное на hh.ru)</option>
+              </select>
+              <button id="btnSyncResumes" onclick="syncHhResumes()">Загрузить резюме с hh.ru</button>
+            </div>
+            <div id="resumeSyncHint" class="muted"></div>
+          </div>
+        </div>
+        <div class="card-header">
+          <div class="toolbar">
+            <button id="btnSearch" class="btn-primary" onclick="runSearch()">Найти вакансии</button>
+            <button id="btnApply" class="btn-success" onclick="startApply()" disabled>Откликнуться на выбранные (0)</button>
+            <button id="btnStop" class="btn-danger" onclick="stopJob()" disabled>Остановить</button>
+          </div>
+          <div id="searchSummary" class="muted">Нажмите «Найти вакансии», чтобы загрузить актуальные предложения.</div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:36px;"><input type="checkbox" id="chkAll" onchange="toggleSelectAll(this.checked)" /></th>
+                <th>Вакансия</th>
+                <th>Компания</th>
+                <th>Зарплата</th>
+                <th>Запрос</th>
+                <th style="width:120px;">Письмо</th>
+              </tr>
+            </thead>
+            <tbody id="candidatesBody">
+              <tr><td colspan="6" class="muted">Список вакансий пока пуст.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Журнал выполнения</h3>
+          <span id="jobProgress" class="muted"></span>
+        </div>
+        <div id="logsBox" class="logs-box"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SETTINGS -->
+    <section id="tab-settings" class="panel">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Параметры поиска и фильтрации (config.yaml)</h3>
+          <button class="btn-primary" onclick="saveSettings()">Сохранить настройки</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="cfgQueries">Поисковые запросы (по одному в строке)</label>
+            <textarea id="cfgQueries"></textarea>
+          </div>
+          <div class="field">
+            <label for="cfgIncludeWords">Обязательно хотя бы одно слово (по строке)</label>
+            <textarea id="cfgIncludeWords"></textarea>
+          </div>
+          <div class="field">
+            <label for="cfgExcludeWords">Стоп-слова (по одному в строке)</label>
+            <textarea id="cfgExcludeWords"></textarea>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="cfgSchedule">Формат работы</label>
+            <select id="cfgSchedule">
+              <option value="">Любой</option>
+              <option value="remote">Удалённая работа (remote)</option>
+              <option value="fullDay">Полный день (fullDay)</option>
+              <option value="flexible">Гибкий график (flexible)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cfgExperience">Опыт работы</label>
+            <select id="cfgExperience">
+              <option value="">Любой</option>
+              <option value="noExperience">Нет опыта</option>
+              <option value="between1And3">От 1 года до 3 лет</option>
+              <option value="between3And6">От 3 до 6 лет</option>
+              <option value="moreThan6">Более 6 лет</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cfgArea">ID региона hh.ru (пусто — везде, 113 — РФ, 1 — Москва, 2 — СПб)</label>
+            <input type="number" id="cfgArea" placeholder="например, 113" />
+          </div>
+          <div class="field">
+            <label for="cfgPeriod">Период поиска (дней, 1–30)</label>
+            <input type="number" id="cfgPeriod" min="1" max="30" />
+          </div>
+          <div class="field">
+            <label for="cfgMinSalary">Минимальная зарплата (RUB, пусто — без фильтра)</label>
+            <input type="number" id="cfgMinSalary" placeholder="например, 120000" />
+          </div>
+          <div class="field">
+            <label for="cfgMaxPages">Страниц на каждый запрос</label>
+            <input type="number" id="cfgMaxPages" min="1" max="20" />
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="cfgSkipTest" />
+          Пропускать вакансии с обязательным тестом работодателя
+        </label>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title" style="margin-bottom:12px;">Лимиты откликов и резюме</h3>
+        <div class="form-grid">
+          <div class="field">
+            <label for="cfgResumeTitle">Название резюме на hh.ru (если их несколько; можно оставить пустым)</label>
+            <input type="text" id="cfgResumeTitle" placeholder="Python Backend Developer" />
+          </div>
+          <div class="field">
+            <label for="cfgMaxPerRun">Максимум за один запуск</label>
+            <input type="number" id="cfgMaxPerRun" min="1" />
+          </div>
+          <div class="field">
+            <label for="cfgMaxPerDay">Максимум в день</label>
+            <input type="number" id="cfgMaxPerDay" min="1" />
+          </div>
+          <div class="field">
+            <label for="cfgDelayMin">Минимальная пауза между откликами (сек)</label>
+            <input type="number" id="cfgDelayMin" min="0" step="1" />
+          </div>
+          <div class="field">
+            <label for="cfgDelayMax">Максимальная пауза между откликами (сек)</label>
+            <input type="number" id="cfgDelayMax" min="0" step="1" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Подключение LLM (.env) и шаблон письма</h3>
+          <span id="llmKeyStatus" class="badge">Проверка ключа...</span>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="cfgLlmKey">LLM_API_KEY (оставьте пустым, чтобы не менять текущий ключ)</label>
+            <input type="password" id="cfgLlmKey" placeholder="sk-..." />
+          </div>
+          <div class="field">
+            <label for="cfgLlmUrl">LLM_BASE_URL (OpenAI / OpenRouter / DeepSeek / Ollama)</label>
+            <input type="text" id="cfgLlmUrl" />
+          </div>
+          <div class="field">
+            <label for="cfgLlmModel">LLM_MODEL</label>
+            <input type="text" id="cfgLlmModel" />
+          </div>
+        </div>
+        <label class="checkbox-row" style="margin-bottom:12px;">
+          <input type="checkbox" id="cfgUseLlm" />
+          Генерировать персональное сопроводительное письмо через LLM
+        </label>
+        <div class="field">
+          <label for="cfgSystemPrompt">Системный промпт для LLM</label>
+          <textarea id="cfgSystemPrompt"></textarea>
+        </div>
+        <div class="field">
+          <label for="cfgFallbackLetter">Запасной шаблон письма (поддерживает {title} и {company})</label>
+          <textarea id="cfgFallbackLetter"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: RESUME -->
+    <section id="tab-resume" class="panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Текст резюме (resume.txt)</h3>
+            <div class="muted">LLM использует этот текст, чтобы писать точные сопроводительные письма под каждую вакансию.</div>
+          </div>
+          <button class="btn-primary" onclick="saveResume()">Сохранить резюме</button>
+        </div>
+        <textarea id="resumeEditor" style="min-height:420px;font-family:Consolas, monospace;"></textarea>
+      </div>
+    </section>
+
+    <!-- TAB 4: HISTORY -->
+    <section id="tab-history" class="panel">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">История откликов (SQLite)</h3>
+          <div class="toolbar">
+            <select id="historyFilter" onchange="loadStats()" style="width:auto;">
+              <option value="">Все статусы</option>
+              <option value="applied">applied</option>
+              <option value="skipped_already_applied">skipped_already_applied</option>
+              <option value="skipped_test">skipped_test</option>
+              <option value="skipped_external">skipped_external</option>
+              <option value="error">error</option>
+            </select>
+            <button onclick="loadStats()">Обновить</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Вакансия</th>
+                <th>Компания</th>
+                <th>Статус</th>
+                <th>Запрос</th>
+                <th>Обновлено</th>
+                <th>Детали</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- MODAL: LETTER PREVIEW / EDIT -->
+  <div id="letterModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 id="modalTitle">Сопроводительное письмо</h3>
+      <p id="modalMeta" class="muted"></p>
+      <textarea id="modalLetterText" style="min-height:200px;margin:10px 0;"></textarea>
+      <div class="toolbar" style="justify-content:space-between;">
+        <button id="btnRegenLetter" onclick="regenerateModalLetter()">Сгенерировать заново</button>
+        <div class="toolbar">
+          <button onclick="closeModal()">Отмена</button>
+          <button class="btn-primary" onclick="saveModalLetter()">Сохранить для отклика</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let candidates = [];
+    let selectedIds = new Set();
+    let customLetters = {};
+    let currentModalVacancyId = null;
+    let lastLogId = 0;
+    let currentConfig = null;
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 3000);
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function switchTab(name, btn) {
+      document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById("tab-" + name).classList.add("active");
+      btn.classList.add("active");
+      if (name === "history") loadStats();
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json" },
+        ...opts,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || "Ошибка запроса: " + res.status);
+      }
+      return data;
+    }
+
+    async function loadStats() {
+      try {
+        const status = document.getElementById("historyFilter").value;
+        const q = status ? "?status=" + encodeURIComponent(status) : "";
+        const data = await api("/api/stats" + q);
+        const s = data.stats;
+        document.getElementById("statToday").textContent = `${s.applied_today || 0} / ${s.max_per_day || 50}`;
+        document.getElementById("statApplied").textContent = s.applied || 0;
+        const skipped = (s.skipped_already_applied || 0) + (s.skipped_test || 0) + (s.skipped_external || 0) + (s.skipped_user || 0);
+        document.getElementById("statSkipped").textContent = skipped;
+        document.getElementById("statErrors").textContent = s.error || 0;
+
+        const tbody = document.getElementById("historyBody");
+        if (!data.recent.length) {
+          tbody.innerHTML = '<tr><td colspan="6" class="muted">Записей пока нет.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = data.recent.map(row => {
+          const cls = row.status === "applied" ? "applied" : (row.status === "error" ? "error" : "skipped");
+          const details = row.cover_letter || row.error_message || "";
+          const detailsCell = details
+            ? `<details><summary class="muted" style="cursor:pointer;">Показать</summary><div style="white-space:pre-wrap;margin-top:6px;font-size:12px;">${escapeHtml(details)}</div></details>`
+            : '<span class="muted">—</span>';
+          return `
+            <tr>
+              <td><a href="${escapeHtml(row.url)}" target="_blank">${escapeHtml(row.title)}</a></td>
+              <td>${escapeHtml(row.company)}</td>
+              <td><span class="badge ${cls}">${escapeHtml(row.status)}</span></td>
+              <td class="muted">${escapeHtml(row.query || "")}</td>
+              <td class="muted">${escapeHtml((row.updated_at || "").slice(0, 19).replace("T", " "))}</td>
+              <td>${detailsCell}</td>
+            </tr>
+          `;
+        }).join("");
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    function renderCandidates() {
+      const tbody = document.getElementById("candidatesBody");
+      if (!candidates.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="muted">Подходящих новых вакансий не найдено.</td></tr>';
+        updateSelectionUi();
+        return;
+      }
+      tbody.innerHTML = candidates.map(v => {
+        const checked = selectedIds.has(v.id) ? "checked" : "";
+        const hasCustom = Boolean(customLetters[v.id]);
+        return `
+          <tr>
+            <td><input type="checkbox" ${checked} onchange="toggleOne('${escapeHtml(v.id)}', this.checked)" /></td>
+            <td><a href="${escapeHtml(v.url)}" target="_blank"><strong>${escapeHtml(v.name)}</strong></a></td>
+            <td>${escapeHtml(v.company)}</td>
+            <td>${escapeHtml(v.salary)}</td>
+            <td class="muted">${escapeHtml(v.query)}</td>
+            <td>
+              <button class="btn-sm" onclick="openLetterModal('${escapeHtml(v.id)}')">
+                ${hasCustom ? "Изменить ✓" : "Письмо"}
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+      updateSelectionUi();
+    }
+
+    function updateSelectionUi() {
+      const btn = document.getElementById("btnApply");
+      btn.textContent = `Откликнуться на выбранные (${selectedIds.size})`;
+      const busy = document.getElementById("btnStop").disabled === false;
+      btn.disabled = selectedIds.size === 0 || busy;
+      const chkAll = document.getElementById("chkAll");
+      chkAll.checked = candidates.length > 0 && selectedIds.size === candidates.length;
+    }
+
+    function toggleOne(id, checked) {
+      if (checked) selectedIds.add(id); else selectedIds.delete(id);
+      updateSelectionUi();
+    }
+
+    function toggleSelectAll(checked) {
+      selectedIds.clear();
+      if (checked) candidates.forEach(v => selectedIds.add(v.id));
+      renderCandidates();
+    }
+
+    async function runSearch() {
+      const btn = document.getElementById("btnSearch");
+      btn.disabled = true;
+      btn.textContent = "Поиск...";
+      try {
+        const data = await api("/api/search", { method: "POST" });
+        candidates = data.candidates || [];
+        selectedIds = new Set(candidates.map(v => v.id));
+        const reasons = Object.entries(data.rejected_reasons || {})
+          .map(([k, v]) => `${k}: ${v}`).join(", ");
+        document.getElementById("searchSummary").textContent =
+          `Найдено: ${data.total_found} | Подходит: ${data.filtered_count}` + (reasons ? ` (отсеяно: ${reasons})` : "");
+        renderCandidates();
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Найти вакансии";
+      }
+    }
+
+    async function openLetterModal(id) {
+      currentModalVacancyId = id;
+      const vac = candidates.find(v => v.id === id);
+      document.getElementById("modalTitle").textContent = vac ? vac.name : "Сопроводительное письмо";
+      document.getElementById("modalMeta").textContent = vac ? vac.company : "";
+      document.getElementById("letterModal").classList.add("open");
+      if (customLetters[id]) {
+        document.getElementById("modalLetterText").value = customLetters[id];
+        return;
+      }
+      await regenerateModalLetter();
+    }
+
+    async function regenerateModalLetter() {
+      if (!currentModalVacancyId) return;
+      const btn = document.getElementById("btnRegenLetter");
+      const area = document.getElementById("modalLetterText");
+      btn.disabled = true;
+      area.value = "Генерация письма...";
+      try {
+        const data = await api("/api/preview-letter", {
+          method: "POST",
+          body: JSON.stringify({ vacancy_id: currentModalVacancyId }),
+        });
+        area.value = data.cover_letter;
+        document.getElementById("modalMeta").textContent =
+          `${data.company} • ${data.used_llm ? "Сгенерировано LLM" : "Шаблон"}${data.llm_error ? " (LLM ошибка: " + data.llm_error + ")" : ""}`;
+      } catch (err) {
+        area.value = "";
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function saveModalLetter() {
+      if (currentModalVacancyId) {
+        customLetters[currentModalVacancyId] = document.getElementById("modalLetterText").value.trim();
+        renderCandidates();
+        showToast("Письмо сохранено для этой вакансии.");
+      }
+      closeModal();
+    }
+
+    function closeModal() {
+      document.getElementById("letterModal").classList.remove("open");
+      currentModalVacancyId = null;
+    }
+
+    async function startLogin() {
+      try {
+        await api("/api/login", { method: "POST" });
+        showToast("Браузер запускается...");
+        pollJobStatus();
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function startApply() {
+      if (!selectedIds.size) return;
+      try {
+        await api("/api/apply", {
+          method: "POST",
+          body: JSON.stringify({
+            vacancy_ids: Array.from(selectedIds),
+            custom_letters: customLetters,
+          }),
+        });
+        showToast("Отправка откликов запущена.");
+        pollJobStatus();
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function resolveIntervention(proceed) {
+      try {
+        await api("/api/job/resolve", {
+          method: "POST",
+          body: JSON.stringify({ proceed }),
+        });
+        pollJobStatus();
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function stopJob() {
+      try {
+        await api("/api/job/stop", { method: "POST" });
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    function appendLogs(logs) {
+      if (!logs || !logs.length) return;
+      const box = document.getElementById("logsBox");
+      logs.forEach(entry => {
+        const div = document.createElement("div");
+        div.className = "log-line log-" + (entry.level || "info");
+        div.innerHTML = `<span class="log-ts">[${escapeHtml(entry.ts)}]</span>${escapeHtml(entry.message)}`;
+        box.appendChild(div);
+      });
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function pollJobStatus() {
+      try {
+        const data = await api("/api/job/status?since=" + lastLogId);
+        lastLogId = data.last_log_id || lastLogId;
+        appendLogs(data.logs);
+
+        const dot = document.getElementById("jobDot");
+        dot.className = "dot " + data.status;
+
+        const statusMap = {
+          idle: "Ожидание",
+          running: data.mode === "login" ? "Окно входа hh.ru" : "Идут отклики",
+          waiting_user: "Ждёт вашего действия",
+          done: "Завершено",
+          error: "Ошибка",
+        };
+        document.getElementById("jobStatusText").textContent = statusMap[data.status] || data.status;
+
+        const busy = data.status === "running" || data.status === "waiting_user";
+        document.getElementById("btnStop").disabled = !busy;
+        document.getElementById("btnLogin").disabled = busy;
+        updateSelectionUi();
+
+        const p = data.progress || {};
+        document.getElementById("jobProgress").textContent = p.total
+          ? `Прогресс: ${p.current || 0}/${p.total} • Отправлено: ${p.applied || 0}`
+          : "";
+
+        const banner = document.getElementById("waitingBanner");
+        if (data.status === "waiting_user") {
+          document.getElementById("waitingReason").textContent = data.waiting_reason || "";
+          banner.classList.add("visible");
+        } else {
+          banner.classList.remove("visible");
+        }
+
+        if (data.status === "done") {
+          loadStats();
+        }
+      } catch (_) {}
+    }
+
+    async function loadSettings() {
+      try {
+        const cfg = await api("/api/config");
+        currentConfig = cfg;
+        document.getElementById("cfgQueries").value = (cfg.search.queries || []).join("\n");
+        document.getElementById("cfgIncludeWords").value = (cfg.filters.include_any_words || []).join("\n");
+        document.getElementById("cfgExcludeWords").value = (cfg.filters.exclude_words || []).join("\n");
+        document.getElementById("cfgSchedule").value = cfg.search.schedule || "";
+        document.getElementById("cfgExperience").value = cfg.search.experience || "";
+        document.getElementById("cfgArea").value = cfg.search.area ?? "";
+        document.getElementById("cfgPeriod").value = cfg.search.period_days ?? 7;
+        document.getElementById("cfgMinSalary").value = cfg.filters.min_salary_rub ?? "";
+        document.getElementById("cfgMaxPages").value = cfg.search.max_pages_per_query ?? 2;
+        document.getElementById("cfgSkipTest").checked = Boolean(cfg.filters.skip_with_test);
+
+        document.getElementById("cfgResumeTitle").value = cfg.apply.resume_title || "";
+        document.getElementById("cfgMaxPerRun").value = cfg.apply.max_per_run ?? 15;
+        document.getElementById("cfgMaxPerDay").value = cfg.apply.max_per_day ?? 50;
+        document.getElementById("cfgDelayMin").value = cfg.apply.delay_min_sec ?? 8;
+        document.getElementById("cfgDelayMax").value = cfg.apply.delay_max_sec ?? 15;
+
+        document.getElementById("cfgLlmUrl").value = cfg.llm_base_url || "";
+        document.getElementById("cfgLlmModel").value = cfg.llm_model || "";
+        document.getElementById("cfgUseLlm").checked = Boolean(cfg.apply.use_llm_cover_letter);
+        document.getElementById("cfgSystemPrompt").value = cfg.llm.system_prompt || "";
+        document.getElementById("cfgFallbackLetter").value = cfg.apply.fallback_cover_letter || "";
+
+        const keyBadge = document.getElementById("llmKeyStatus");
+        keyBadge.textContent = cfg.llm_api_key_set ? "Ключ задан" : "Ключ не задан";
+        keyBadge.className = "badge " + (cfg.llm_api_key_set ? "applied" : "skipped");
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    function splitLines(id) {
+      return document.getElementById(id).value
+        .split(/\r?\n/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    }
+
+    async function saveSettings() {
+      const areaVal = document.getElementById("cfgArea").value.trim();
+      const salVal = document.getElementById("cfgMinSalary").value.trim();
+      const resTitle = document.getElementById("cfgResumeTitle").value.trim();
+      const apiKey = document.getElementById("cfgLlmKey").value.trim();
+
+      const payload = {
+        search: {
+          queries: splitLines("cfgQueries"),
+          area: areaVal ? Number(areaVal) : null,
+          schedule: document.getElementById("cfgSchedule").value || null,
+          experience: document.getElementById("cfgExperience").value || null,
+          period_days: Number(document.getElementById("cfgPeriod").value) || 7,
+          per_page: currentConfig?.search?.per_page || 50,
+          max_pages_per_query: Number(document.getElementById("cfgMaxPages").value) || 2,
+          search_field: currentConfig?.search?.search_field ?? null,
+        },
+        filters: {
+          include_any_words: splitLines("cfgIncludeWords"),
+          exclude_words: splitLines("cfgExcludeWords"),
+          skip_with_test: document.getElementById("cfgSkipTest").checked,
+          min_salary_rub: salVal ? Number(salVal) : null,
+        },
+        apply: {
+          resume_id: (currentConfig?.apply?.resume_title === (resTitle || null)) ? (currentConfig?.apply?.resume_id ?? null) : null,
+          resume_title: resTitle || null,
+          max_per_run: Number(document.getElementById("cfgMaxPerRun").value) || 15,
+          max_per_day: Number(document.getElementById("cfgMaxPerDay").value) || 50,
+          delay_min_sec: Number(document.getElementById("cfgDelayMin").value) || 8,
+          delay_max_sec: Number(document.getElementById("cfgDelayMax").value) || 15,
+          use_llm_cover_letter: document.getElementById("cfgUseLlm").checked,
+          fallback_cover_letter: document.getElementById("cfgFallbackLetter").value,
+        },
+        llm: {
+          temperature: currentConfig?.llm?.temperature ?? 0.5,
+          max_tokens: currentConfig?.llm?.max_tokens ?? 450,
+          system_prompt: document.getElementById("cfgSystemPrompt").value,
+        },
+        llm_api_key: apiKey || null,
+        llm_base_url: document.getElementById("cfgLlmUrl").value.trim(),
+        llm_model: document.getElementById("cfgLlmModel").value.trim(),
+      };
+
+      try {
+        const res = await api("/api/config", { method: "PUT", body: JSON.stringify(payload) });
+        document.getElementById("cfgLlmKey").value = "";
+        const keyBadge = document.getElementById("llmKeyStatus");
+        keyBadge.textContent = res.llm_api_key_set ? "Ключ задан" : "Ключ не задан";
+        keyBadge.className = "badge " + (res.llm_api_key_set ? "applied" : "skipped");
+        showToast("Настройки сохранены.");
+        loadStats();
+        loadHhResumes();
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    let hhResumesCache = [];
+
+    function renderHhResumesSelect(resumes, selectedId, selectedTitle) {
+      hhResumesCache = resumes || [];
+      const sel = document.getElementById("resumeSelect");
+      sel.innerHTML = '<option value="">По умолчанию (выбранное на hh.ru)</option>';
+      hhResumesCache.forEach(r => {
+        const opt = document.createElement("option");
+        opt.value = r.id;
+        opt.textContent = r.title;
+        sel.appendChild(opt);
+      });
+      if (selectedId && hhResumesCache.some(r => r.id === selectedId)) {
+        sel.value = selectedId;
+      } else if (selectedTitle) {
+        const byTitle = hhResumesCache.find(r => r.title === selectedTitle);
+        if (byTitle) sel.value = byTitle.id;
+      }
+      const hint = document.getElementById("resumeSyncHint");
+      hint.textContent = hhResumesCache.length
+        ? `Доступно резюме: ${hhResumesCache.length}`
+        : "Нажмите «Загрузить резюме с hh.ru» после входа.";
+    }
+
+    async function loadHhResumes() {
+      try {
+        const data = await api("/api/resumes");
+        renderHhResumesSelect(data.resumes, data.selected_id, data.selected_title);
+      } catch (_) {}
+    }
+
+    async function syncHhResumes() {
+      const btn = document.getElementById("btnSyncResumes");
+      btn.disabled = true;
+      btn.textContent = "Загрузка...";
+      try {
+        const data = await api("/api/resumes/sync", { method: "POST" });
+        renderHhResumesSelect(data.resumes, data.selected_id, data.selected_title);
+        showToast(`Загружено резюме: ${(data.resumes || []).length}`);
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Загрузить резюме с hh.ru";
+      }
+    }
+
+    async function selectHhResume() {
+      const sel = document.getElementById("resumeSelect");
+      const rid = sel.value || null;
+      const found = hhResumesCache.find(r => r.id === rid);
+      const rtitle = found ? found.title : null;
+      try {
+        await api("/api/resumes/select", {
+          method: "PUT",
+          body: JSON.stringify({ resume_id: rid, resume_title: rtitle }),
+        });
+        await loadSettings();
+        showToast(rtitle ? `Выбрано резюме: ${rtitle}` : "Используется резюме по умолчанию.");
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function loadResume() {
+      try {
+        const data = await api("/api/resume");
+        document.getElementById("resumeEditor").value = data.content || "";
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function saveResume() {
+      try {
+        await api("/api/resume", {
+          method: "PUT",
+          body: JSON.stringify({ content: document.getElementById("resumeEditor").value }),
+        });
+        showToast("Резюме сохранено.");
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    loadStats();
+    loadSettings();
+    loadHhResumes();
+    loadResume();
+    pollJobStatus();
+    setInterval(pollJobStatus, 1500);
+  </script>
+</body>
+</html>
