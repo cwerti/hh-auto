@@ -13,7 +13,7 @@ from rich.table import Table
 from src.browser_applier import BrowserApplier
 from src.config import AppConfig, load_config, load_resume_text
 from src.hh_client import HHPublicClient, format_salary, matches_filters
-from src.llm import CoverLetterGenerator
+from src.llm import CoverLetterGenerator, answer_question_heuristic
 from src.storage import ApplicationStorage
 
 
@@ -226,12 +226,25 @@ def _cmd_run(args: argparse.Namespace, console: Console) -> int:
                     console=console,
                 )
 
+                def _q_handler(question: str, options: list[str], kind: str):
+                    if generator is not None:
+                        return generator.answer_question(
+                            question=question,
+                            options=options,
+                            kind=kind,
+                            resume_text=resume_text,
+                            vacancy_title=title,
+                        )
+                    return answer_question_heuristic(question, options, kind, resume_text)
+
                 result = applier.apply(
                     vacancy_url=url,
                     cover_letter=letter,
                     resume_title=cfg.apply.resume_title,
                     resume_id=cfg.apply.resume_id,
                     confirm_relocation=cfg.apply.confirm_relocation,
+                    answer_questions=cfg.apply.answer_questions,
+                    question_handler=_q_handler,
                 )
                 storage.record(
                     vacancy_id=vid,
@@ -290,6 +303,9 @@ def build_parser() -> argparse.ArgumentParser:
     web_p.add_argument("--open", action="store_true", help="Автоматически открыть браузер после запуска.")
 
     sub.add_parser("mcp", help="Запустить MCP-сервер (stdio) для AI-агента.")
+
+    sync_p = sub.add_parser("sync-applied", help="Сверить локальную БД с реальными откликами на hh.ru.")
+    sync_p.add_argument("--pages", type=int, default=10, help="Сколько страниц откликов проверить на hh.ru.")
     return parser
 
 
@@ -327,6 +343,16 @@ def main(argv: list[str] | None = None) -> int:
         from src.mcp_server import create_mcp_server
 
         create_mcp_server().run(transport="stdio")
+        return 0
+    if args.command == "sync-applied":
+        from src.service import HHService
+
+        res = HHService().sync_applied_with_hh(max_pages=args.pages)
+        console.print(
+            f"[green]Сверка завершена.[/green] Реальных откликов на hh.ru: {res['real_on_hh']} | "
+            f"Исправлено ложных записей в БД: {res['reconciled_to_error']} | "
+            f"Статистика: {res['stats']}"
+        )
         return 0
     return 1
 

@@ -147,3 +147,31 @@ class ApplicationStorage:
                 (limit,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def reconcile_applied(self, real_applied_ids: set[str]) -> int:
+        """Mark locally-recorded 'applied' vacancies missing on hh.ru as 'error'."""
+        rows = self._conn.execute(
+            "SELECT vacancy_id FROM applications WHERE status = 'applied'"
+        ).fetchall()
+        missing = [
+            str(row["vacancy_id"])
+            for row in rows
+            if str(row["vacancy_id"]) not in real_applied_ids
+        ]
+        if not missing:
+            return 0
+        now = datetime.now(timezone.utc).isoformat()
+        reason = "Не найден в откликах на hh.ru (вероятно, отклонен hhcaptcha)"
+        for vid in missing:
+            self._conn.execute(
+                """
+                UPDATE applications
+                SET status = 'error',
+                    error_message = ?,
+                    updated_at = ?
+                WHERE vacancy_id = ?
+                """,
+                (reason, now, vid),
+            )
+        self._conn.commit()
+        return len(missing)

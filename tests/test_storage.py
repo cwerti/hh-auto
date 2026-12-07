@@ -38,3 +38,26 @@ def test_storage_deduplication_and_stats(tmp_path):
         assert stats["error"] == 1
         assert stats["applied_today"] == 1
         assert len(storage.get_recent(10)) == 2
+
+
+def test_storage_reconcile_applied(tmp_path):
+    db_file = tmp_path / "reconcile.db"
+    with ApplicationStorage(db_file) as storage:
+        for vid in ("101", "102", "103"):
+            storage.record(
+                vacancy_id=vid,
+                title=f"Vac {vid}",
+                company="Corp",
+                url=f"https://hh.ru/vacancy/{vid}",
+                salary="не указана",
+                query="python",
+                status="applied",
+                cover_letter="Hi",
+            )
+        reconciled = storage.reconcile_applied({"101"})
+        assert reconciled == 2
+        stats = storage.get_stats()
+        assert stats["applied"] == 1
+        assert stats["error"] == 2
+        assert storage.is_processed("101") is True
+        assert storage.is_processed("102") is False

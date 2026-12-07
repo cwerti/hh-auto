@@ -901,6 +901,8 @@
           max_per_day: Number(document.getElementById("cfgMaxPerDay").value) || 50,
           delay_min_sec: Number(document.getElementById("cfgDelayMin").value) || 8,
           delay_max_sec: Number(document.getElementById("cfgDelayMax").value) || 15,
+          confirm_relocation: currentConfig?.apply?.confirm_relocation ?? true,
+          answer_questions: currentConfig?.apply?.answer_questions ?? true,
           use_llm_cover_letter: document.getElementById("cfgUseLlm").checked,
           fallback_cover_letter: document.getElementById("cfgFallbackLetter").value,
         },

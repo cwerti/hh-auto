@@ -10,7 +10,7 @@ from typing import Any
 from src.browser_applier import BrowserApplier
 from src.config import load_config, load_resume_text
 from src.hh_client import HHPublicClient, format_salary
-from src.llm import CoverLetterGenerator
+from src.llm import CoverLetterGenerator, answer_question_heuristic
 from src.storage import ApplicationStorage
 
 
@@ -269,12 +269,25 @@ class JobManager:
                                         company=company,
                                     ).strip()
 
+                            def _q_handler(question: str, options: list[str], kind: str) -> dict[str, Any]:
+                                if generator is not None:
+                                    return generator.answer_question(
+                                        question=question,
+                                        options=options,
+                                        kind=kind,
+                                        resume_text=resume_text,
+                                        vacancy_title=title,
+                                    )
+                                return answer_question_heuristic(question, options, kind, resume_text)
+
                             result = applier.apply(
                                 vacancy_url=url,
                                 cover_letter=letter,
                                 resume_title=cfg.apply.resume_title,
                                 resume_id=cfg.apply.resume_id,
                                 confirm_relocation=cfg.apply.confirm_relocation,
+                                answer_questions=cfg.apply.answer_questions,
+                                question_handler=_q_handler,
                             )
                             storage.record(
                                 vacancy_id=vid,

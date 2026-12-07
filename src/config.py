@@ -35,6 +35,7 @@ class ApplyConfig(BaseModel):
     delay_min_sec: float = Field(default=8.0, ge=0.0)
     delay_max_sec: float = Field(default=15.0, ge=0.0)
     confirm_relocation: bool = True
+    answer_questions: bool = True
     use_llm_cover_letter: bool = True
     fallback_cover_letter: str = (
         "Здравствуйте! Заинтересовала вакансия «{title}» в {company}. "

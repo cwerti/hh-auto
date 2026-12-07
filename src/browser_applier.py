@@ -3,10 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import re
-from typing import Callable, Literal
+from typing import Any, Callable, Literal
 
 from playwright.sync_api import BrowserContext, Page, TimeoutError as PlaywrightTimeoutError, sync_playwright
 from rich.console import Console
+
+from src.llm import answer_question_heuristic
 
 
 ApplyStatus = Literal[
@@ -162,6 +164,30 @@ class BrowserApplier:
             resumes.append({"id": rid, "title": title, "url": url})
         return resumes
 
+    def fetch_applied_vacancy_ids(self, max_pages: int = 10) -> set[str]:
+        """Collect vacancy IDs present in hh.ru negotiations (actual applied vacancies)."""
+        page = self._open_context()
+        applied_ids: set[str] = set()
+        for pg in range(max_pages):
+            page.goto(
+                f"https://hh.ru/applicant/negotiations?page={pg}",
+                wait_until="domcontentloaded",
+                timeout=30000,
+            )
+            page.wait_for_timeout(1200)
+            if "/account/login" in page.url.lower():
+                raise RuntimeError("Сессия hh.ru не найдена или истекла — сначала нажмите «Войти в hh.ru».")
+            items = page.locator('[data-qa="negotiations-item"]')
+            if items.count() == 0:
+                break
+            links = page.locator('[data-qa="negotiations-item"] a[href*="/vacancy/"]')
+            for i in range(links.count()):
+                href = links.nth(i).get_attribute("href") or ""
+                m = re.search(r"/vacancy/(\d+)", href)
+                if m:
+                    applied_ids.add(m.group(1))
+        return applied_ids
+
     def _select_resume_if_needed(
         self,
         page: Page,
@@ -304,10 +330,163 @@ class BrowserApplier:
             return True
         return False
 
-    def _fill_cover_letter_and_submit(self, page: Page, cover_letter: str) -> ApplyResult:
-        # Check if redirected to employer test / questionnaire page
-        if "/applicant/vacancy_response" in page.url and page.locator('[data-qa="task-body"]').count() > 0:
-            return ApplyResult(status="skipped_test", message="Требуется ответить на вопросы работодателя")
+    def _collect_ui_error(self, page: Page) -> str:
+        error_selectors = [
+            '[role="dialog"] [role="alert"]',
+            '[role="dialog"] [data-qa*="error"]',
+            '[data-qa="hidden-resume-warning"]',
+            '[data-qa*="error"]',
+            '[role="alert"]',
+        ]
+        for sel in error_selectors:
+            loc = page.locator(sel).first
+            if loc.count() > 0 and loc.is_visible():
+                txt = (loc.inner_text() or "").strip()
+                if txt:
+                    return txt[:300]
+        return ""
+
+    def _verify_submission(
+        self,
+        page: Page,
+        captured: list[dict[str, object]],
+        timeout_ms: int = 5000,
+    ) -> tuple[bool, str]:
+        elapsed = 0
+        step = 250
+        while elapsed < timeout_ms:
+            for item in captured:
+                st = int(item.get("status") or 0)
+                if st >= 400:
+                    body = str(item.get("body") or "").strip()
+                    return False, f"HTTP {st}" + (f": {body[:200]}" if body else "")
+
+            if self._is_already_applied(page):
+                return True, ""
+
+            dialog = page.locator('[role="dialog"]').first
+            dialog_open = dialog.count() > 0 and dialog.is_visible()
+            top_btn = page.locator('[data-qa="vacancy-response-link-top"]').first
+            top_visible = top_btn.count() > 0 and top_btn.is_visible()
+
+            if not dialog_open and not top_visible:
+                return True, ""
+
+            ui_err = self._collect_ui_error(page)
+            for item in captured:
+                st = int(item.get("status") or 0)
+                body = str(item.get("body") or "")
+                body_low = body.lower()
+                if st in (200, 201, 204, 302) and not ui_err and '"error' not in body_low and "captcha" not in body_low:
+                    if not dialog_open:
+                        return True, ""
+
+            page.wait_for_timeout(step)
+            elapsed += step
+
+        if self._is_captcha_or_login(page):
+            return False, "появилась капча или запрос авторизации"
+
+        ui_err = self._collect_ui_error(page)
+        if ui_err:
+            return False, ui_err
+
+        if captured:
+            last = captured[-1]
+            return False, f"HTTP {last.get('status')}: {str(last.get('body') or '')[:200]}"
+
+        return False, "отклик не подтверждён (кнопка «Откликнуться» осталась активной)"
+
+    def _answer_questionnaire(
+        self,
+        page: Page,
+        question_handler: Callable[[str, list[str], str], dict[str, Any]],
+    ) -> int:
+        tasks = page.locator('[data-qa="task-body"]')
+        answered = 0
+        for i in range(tasks.count()):
+            task = tasks.nth(i)
+            q_loc = task.locator('[data-qa="task-question"]').first
+            question_text = (
+                (q_loc.inner_text() if q_loc.count() > 0 else task.inner_text()) or ""
+            ).strip()
+
+            radios = task.locator('input[type="radio"]')
+            checks = task.locator('input[type="checkbox"]')
+            if radios.count() > 0 or checks.count() > 0:
+                kind = "radio" if radios.count() > 0 else "checkbox"
+                inputs = radios if kind == "radio" else checks
+                labels = task.locator("label")
+                options: list[str] = []
+                option_targets = []
+
+                count_opts = inputs.count()
+                for idx in range(count_opts):
+                    inp = inputs.nth(idx)
+                    inp_id = inp.get_attribute("id")
+                    lbl = task.locator(f'label[for="{inp_id}"]').first if inp_id else labels.nth(idx)
+                    if lbl.count() == 0 and idx < labels.count():
+                        lbl = labels.nth(idx)
+                    opt_text = (lbl.inner_text() if lbl.count() > 0 else "").strip()
+                    if not opt_text and lbl.count() == 0:
+                        opt_text = f"Вариант {idx + 1}"
+                    options.append(opt_text)
+                    option_targets.append((inp, lbl))
+
+                decision = question_handler(question_text, options, kind) or {}
+                selected = [
+                    int(idx)
+                    for idx in (decision.get("selected_indices") or [0])
+                    if isinstance(idx, int) and 0 <= idx < len(option_targets)
+                ]
+                if not selected:
+                    selected = [0]
+                if kind == "radio":
+                    selected = selected[:1]
+
+                for idx in selected:
+                    inp, lbl = option_targets[idx]
+                    if lbl.count() > 0 and lbl.is_visible():
+                        lbl.click()
+                    else:
+                        inp.check(force=True)
+                    page.wait_for_timeout(150)
+                    if "свой вариант" in (options[idx] or "").lower():
+                        ta = task.locator("textarea").first
+                        if ta.count() > 0 and ta.is_visible():
+                            ans_txt = str(decision.get("text") or "").strip() or "Имею релевантный опыт, готов обсудить на собеседовании."
+                            ta.fill(ans_txt)
+                            page.wait_for_timeout(150)
+                answered += 1
+                continue
+
+            text_area = task.locator('textarea, input[type="text"], input[type="number"]').first
+            if text_area.count() > 0 and text_area.is_visible():
+                decision = question_handler(question_text, [], "text") or {}
+                ans_txt = str(decision.get("text") or "").strip() or (
+                    "Имею более 3 лет опыта в разработке на Python/FastAPI и AI/LLM-сервисах."
+                )
+                text_area.fill(ans_txt)
+                page.wait_for_timeout(150)
+                answered += 1
+        return answered
+
+    def _fill_cover_letter_and_submit(
+        self,
+        page: Page,
+        cover_letter: str,
+        *,
+        answer_questions: bool = True,
+        question_handler: Callable[[str, list[str], str], dict[str, Any]] | None = None,
+    ) -> ApplyResult:
+        # Check if employer questionnaire / questions are present
+        if page.locator('[data-qa="task-body"]').count() > 0:
+            if not answer_questions:
+                return ApplyResult(status="skipped_test", message="Требуется ответить на вопросы работодателя")
+            handler = question_handler or (
+                lambda q, opts, kind: answer_question_heuristic(q, opts, kind, "")
+            )
+            self._answer_questionnaire(page, handler)
 
         hidden_warn = page.locator('[data-qa="hidden-resume-warning"]').first
         submit_popup = page.locator('[data-qa="vacancy-response-submit-popup"]').first
@@ -330,8 +509,55 @@ class BrowserApplier:
         for sel in submit_selectors:
             btn = page.locator(sel).first
             if btn.count() > 0 and btn.is_visible() and not btn.is_disabled():
-                btn.click()
-                page.wait_for_timeout(1500)
+                captured: list[dict[str, object]] = []
+
+                def _on_response(resp) -> None:
+                    try:
+                        req = resp.request
+                        url_low = resp.url.lower()
+                        if req.method.upper() == "POST" and (
+                            "vacancy_response" in url_low or "negotiations" in url_low
+                        ):
+                            body = ""
+                            try:
+                                body = resp.text()[:400]
+                            except Exception:  # noqa: BLE001
+                                body = ""
+                            captured.append({"status": resp.status, "url": resp.url, "body": body})
+                    except Exception:  # noqa: BLE001
+                        pass
+
+                page.on("response", _on_response)
+                try:
+                    btn.click()
+                    confirmed, fail_reason = self._verify_submission(page, captured, timeout_ms=5000)
+                finally:
+                    page.remove_listener("response", _on_response)
+
+                if not confirmed and "captcha" in fail_reason.lower():
+                    should_continue = self._wait_manual_intervention(
+                        page,
+                        "hh.ru запросил капчу при отправке отклика — пройдите её вручную в браузере",
+                    )
+                    if not should_continue:
+                        return ApplyResult(
+                            status="skipped_user",
+                            message="Требуется прохождение капчи hh.ru вручную",
+                        )
+                    if self._is_already_applied(page):
+                        confirmed = True
+                    elif btn.count() > 0 and btn.is_visible() and not btn.is_disabled():
+                        captured.clear()
+                        page.on("response", _on_response)
+                        try:
+                            btn.click()
+                            confirmed, fail_reason = self._verify_submission(page, captured, timeout_ms=5000)
+                        finally:
+                            page.remove_listener("response", _on_response)
+
+                if not confirmed:
+                    return ApplyResult(status="error", message=f"Отклик не принят hh.ru: {fail_reason}")
+
                 if not letter_filled:
                     if self._ensure_letter_filled(page, cover_letter):
                         post_submit = page.locator('[data-qa="vacancy-response-letter-submit"]').first
@@ -361,6 +587,8 @@ class BrowserApplier:
         resume_title: str | None = None,
         resume_id: str | None = None,
         confirm_relocation: bool = True,
+        answer_questions: bool = True,
+        question_handler: Callable[[str, list[str], str], dict[str, Any]] | None = None,
     ) -> ApplyResult:
         page = self._open_context()
         try:
@@ -411,7 +639,12 @@ class BrowserApplier:
                     return ApplyResult(status="skipped_user", message="Пропущено пользователем")
 
             self._select_resume_if_needed(page, resume_title, resume_id)
-            return self._fill_cover_letter_and_submit(page, cover_letter)
+            return self._fill_cover_letter_and_submit(
+                page,
+                cover_letter,
+                answer_questions=answer_questions,
+                question_handler=question_handler,
+            )
 
         except PlaywrightTimeoutError as exc:
             return ApplyResult(status="error", message=f"Таймаут загрузки: {exc}")

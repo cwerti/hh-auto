@@ -14,7 +14,7 @@ from src.config import (
     save_resume_text,
 )
 from src.hh_client import HHPublicClient, format_salary, matches_filters, strip_html
-from src.llm import CoverLetterGenerator
+from src.llm import CoverLetterGenerator, answer_question_heuristic
 from src.storage import ApplicationStorage
 
 
@@ -295,9 +295,9 @@ class HHService:
             }
 
         letter = (cover_letter or "").strip()
+        resume_text = load_resume_text(self.resume_path)
+        generator = self._make_generator(cfg)
         if not letter:
-            resume_text = load_resume_text(self.resume_path)
-            generator = self._make_generator(cfg)
             if generator is not None:
                 try:
                     letter = generator.generate(detail, resume_text)
@@ -305,6 +305,17 @@ class HHService:
                     letter = ""
             if not letter:
                 letter = cfg.apply.fallback_cover_letter.format(title=title, company=company).strip()
+
+        def _question_handler(question: str, options: list[str], kind: str) -> dict[str, Any]:
+            if generator is not None:
+                return generator.answer_question(
+                    question=question,
+                    options=options,
+                    kind=kind,
+                    resume_text=resume_text,
+                    vacancy_title=title,
+                )
+            return answer_question_heuristic(question, options, kind, resume_text)
 
         target_resume_id = resume_id if resume_id is not None else cfg.apply.resume_id
         target_resume_title = resume_title if resume_title is not None else cfg.apply.resume_title
@@ -336,6 +347,8 @@ class HHService:
                 resume_title=target_resume_title,
                 resume_id=target_resume_id,
                 confirm_relocation=cfg.apply.confirm_relocation,
+                answer_questions=cfg.apply.answer_questions,
+                question_handler=_question_handler,
             )
 
         status = result.status
@@ -431,3 +444,16 @@ class HHService:
     def update_resume_text(self, content: str) -> dict[str, Any]:
         save_resume_text(content, self.resume_path)
         return {"ok": True, "length": len(content)}
+
+    def sync_applied_with_hh(self, max_pages: int = 10) -> dict[str, Any]:
+        """Fetch real applied vacancy IDs from hh.ru negotiations and reconcile SQLite."""
+        with BrowserApplier(profile_dir=self.profile_dir) as applier:
+            real_ids = applier.fetch_applied_vacancy_ids(max_pages=max_pages)
+        with ApplicationStorage(self.db_path) as storage:
+            reconciled = storage.reconcile_applied(real_ids)
+            stats = storage.get_stats()
+        return {
+            "real_on_hh": len(real_ids),
+            "reconciled_to_error": reconciled,
+            "stats": stats,
+        }
