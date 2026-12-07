@@ -28,13 +28,14 @@ filters:
   skip_with_test: false
   min_salary_rub: null
 apply:
-  resume_id: null
-  resume_title: Постоянная работаPython developerУровень дохода не указан · Удалённо,
-    Гибрид
-  max_per_run: 15
+  resume_id: 8ff1e78eff10fd13cb0039ed1f6c3339726d77
+  resume_title: Python developer
+  max_per_run: 10
   max_per_day: 100
-  delay_min_sec: 8.0
-  delay_max_sec: 20.0
+  delay_min_sec: 20.0
+  delay_max_sec: 45.0
+  confirm_relocation: true
+  answer_questions: true
   use_llm_cover_letter: false
   fallback_cover_letter: 'Здравствуйте! Заинтересовала вакансия «{title}» в {company}.
 
